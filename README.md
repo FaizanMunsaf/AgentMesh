@@ -1,22 +1,65 @@
-# Agent Mesh
+# AgentMesh
 
-Agent Mesh is a 4-agent insurance-claims pipeline demo. It can run as a synchronous local API (FastAPI) for development or as four long-running Band agents that communicate in a Band chatroom.
+**Four AI agents that process an insurance claim together, with a policy "firewall" that decides which personal data each agent is allowed to see.**
 
-**Architecture**
+Hackathon project (lablab.ai), built by a team of three. It runs either as a plain FastAPI pipeline for local development, or as four long-running agents that talk to each other with @mentions in a [Band](https://band.ai) chatroom.
 
-User → Intake → Firewall → Assessment ⇄ Payout
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-1C3C3C?logo=langchain&logoColor=white)
+![Chroma](https://img.shields.io/badge/ChromaDB-RAG-FF6F00)
+![Next.js](https://img.shields.io/badge/Next.js-000000?logo=nextdotjs&logoColor=white)
+![CI](https://img.shields.io/badge/GitHub_Actions-CI-2088FF?logo=githubactions&logoColor=white)
 
-- Local API: FastAPI runs the full pipeline synchronously (Intake → Firewall → Assessment → Payout).
-- Band mode: four agents (`intake`, `firewall`, `assessment`, `payout`) run continuously and interact via @mentions in a Band chatroom.
+## Why it is interesting
+
+- **Agent-to-agent workflow.** Intake, Firewall, Assessment and Payout are separate agents with their own prompts and tools. In Band mode they run as independent processes and hand work to each other in a shared chatroom.
+- **Field-level data governance.** Before the Assessment agent can read a claim it must ask the Firewall for clearance. The Firewall applies `policy.yaml` rules per field and per agent role (pass, block or transform), so for example an SSN never reaches the Assessment or Payout agent.
+- **Grounded decisions.** The Assessment agent retrieves policy clauses and NAIC regulation text from a Chroma vector store and cites them when it approves, denies or escalates a claim.
+- **Audit trail.** Every agent decision and every firewall decision is logged and shown in the dashboard.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[User: free-text claim] --> I[Intake agent<br/>extract fields, check policy]
+    I --> A[Assessment agent<br/>RAG over policy + NAIC]
+    A <-->|clearance request / filtered claim| F[Firewall agent<br/>policy.yaml rules]
+    A -->|approved| P[Payout agent<br/>simulated payment]
+    A -->|denied / escalated| L[(Decision log)]
+    P --> L
+    F --> L
+    L --> D[Next.js dashboard]
+```
+
+| Layer | Tech |
+|---|---|
+| Agents | Python, LangChain tools, LangGraph, OpenAI-compatible chat model (default `gpt-4o-mini` via AI/ML API) |
+| Agent messaging | Band SDK (WebSocket chatroom, @mentions) |
+| Retrieval | ChromaDB over mock policy text and NAIC regulation excerpts |
+| API | FastAPI, SQLAlchemy (async, SQLite in dev), Pydantic |
+| Frontend | Next.js, React, Tailwind (claims chat, dashboard, firewall log, policy pages) |
+| Quality | pytest (unit + e2e), Ruff, pre-commit, GitHub Actions CI, Vercel deploy for the frontend |
 
 ## Project layout
 
-- `frontend/` — Next.js dashboard
-- `backend/` — FastAPI + agents and shared backend helpers
-  - `backend/agents/` — agent runners and tools
-  - `backend/data/` — mock policies, RAG chunks, docs
-  - `backend/scripts/` — helpers: `ingest_rag.py`, `start_agents.py`
-- `claimguard-zeineb/` — original reference implementation used for components
+- `backend/agents/` - one folder per agent (`intake`, `firewall`, `assessment`, `payout`), each with a `band_runner.py`
+- `backend/agents/pipeline.py` - the same four steps as one synchronous pipeline for the REST API
+- `backend/agents/firewall/policy.yaml` - per-field, per-role data rules
+- `backend/data/` - mock policies, policy text and NAIC excerpts used for RAG
+- `backend/tests/` - unit tests (firewall, assessment, intake tools, schemas) and an end-to-end pipeline test
+- `frontend/` - Next.js dashboard
+- `docs/` - architecture and workflow notes
+
+## Team
+
+- Faizan Munsaf: repo and backend setup, wiring the agents into Band (agent runners and configuration), the policy guidelines page, CI/CD and the Vercel deployment
+- Zeineb Romdhana: the original claim agents (intake, firewall, assessment, payout), RAG data and the end-to-end Band orchestration fixes
+- Asawer Ayesha: the dashboard UI (claims chat, dashboard, firewall logs, policy reference)
+
+## Status
+
+Hackathon demo. Policies, claimants and payments are mock data; Payout only simulates a payment.
 
 ## Agents and responsibilities
 
